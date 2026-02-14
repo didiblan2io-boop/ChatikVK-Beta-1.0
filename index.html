@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ChatikVK Infinity (v16)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <!-- Firebase -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        :root {
+            --glass: rgba(255, 255, 255, 0.85);
+            --glass-strong: rgba(255, 255, 255, 0.95);
+            --border: rgba(255, 255, 255, 0.6);
+            --shadow: 0 12px 40px 0 rgba(31, 38, 135, 0.15);
+            --primary: #6366f1;
+            --accent: #ec4899;
+            --bg-grad-1: #a8c0ff;
+            --bg-grad-2: #3f2b96;
+        }
+        .dark :root {
+            --glass: rgba(15, 23, 42, 0.85);
+            --glass-strong: rgba(15, 23, 42, 0.95);
+            --border: rgba(255, 255, 255, 0.08);
+            --shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.5);
+            --bg-grad-1: #0f2027;
+            --bg-grad-2: #2c5364;
+        }
+
+        body { 
+            font-family: 'Outfit', sans-serif; 
+            background: linear-gradient(135deg, #FFDEE9 0%, #B5FFFC 100%);
+            background-attachment: fixed;
+            color: #1f2937;
+            overflow: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .dark body { 
+            background: linear-gradient(135deg, #232526 0%, #414345 100%); 
+            color: #f1f5f9; 
+        }
+
+        .glass-panel {
+            background: var(--glass);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow);
+        }
+        
+        .glass-header {
+            background: var(--glass-strong);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        /* Call Overlay */
+        #callOverlay {
+            background: rgba(0,0,0,0.9);
+            backdrop-filter: blur(15px);
+        }
+        
+        .pulse-ring {
+            display: block; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 120px; height: 120px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.5);
+            animation: pulse 2s infinite; opacity: 0;
+        }
+        @keyframes pulse { 0% {transform: translate(-50%, -50%) scale(1); opacity: 1;} 100% {transform: translate(-50%, -50%) scale(2.5); opacity: 0;} }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.5); border-radius: 10px; }
+        
+        .fade-in { animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+        .avatar-gen { 
+            display: flex; align-items: center; justify-content: center; 
+            font-weight: 800; color: white; text-transform: uppercase; 
+            background: linear-gradient(135deg, var(--primary), var(--accent)); 
+            user-select: none;
+        }
+        
+        .game-frame { border: none; width: 100%; height: 100%; background: white; }
+    </style>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { primary: '#6366f1', accent: '#ec4899' } } }
+        }
+    </script>
+</head>
+<body class="h-screen flex flex-col antialiased transition-colors duration-500 selection:bg-primary selection:text-white" oncontextmenu="return false;">
+
+    <div id="app" class="flex-1 flex flex-col h-full relative overflow-hidden">
+        <div id="loader-screen" class="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-white/50 dark:bg-black/50 backdrop-blur-3xl">
+            <div class="text-8xl text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent animate-pulse font-bold"><i class="fa-solid fa-infinity"></i></div>
+        </div>
+    </div>
+    
+    <!-- Modal Layer -->
+    <div id="modal-layer" class="hidden fixed inset-0 z-[200] bg-black/60 backdrop-blur-md flex items-center justify-center p-4 fade-in"></div>
+
+    <!-- Call Overlay -->
+    <div id="callOverlay" class="hidden fixed inset-0 z-[300] flex flex-col items-center justify-center text-white fade-in">
+        <div class="absolute top-6 right-6 flex gap-3 items-center bg-black/40 px-4 py-2 rounded-full">
+            <div class="w-3 h-3 bg-red-500 rounded-full animate-ping"></div>
+            <span id="callStatusText" class="text-sm font-mono tracking-widest">CONNECTING...</span>
+        </div>
+        
+        <!-- Video Container -->
+        <div class="relative w-full h-full max-w-5xl max-h-[85vh] flex items-center justify-center p-4">
+            <video id="remoteVideo" autoplay playsinline class="w-full h-full object-contain bg-black rounded-3xl shadow-2xl border border-white/10"></video>
+            <video id="localVideo" autoplay playsinline muted class="absolute bottom-6 right-6 w-40 h-60 object-cover bg-gray-900 rounded-2xl border-2 border-white/20 shadow-2xl cursor-pointer transition hover:scale-105 hover:border-primary"></video>
+            
+            <!-- Avatar for Audio Call -->
+            <div id="audioCallAvatar" class="hidden flex-col items-center absolute inset-0 justify-center pointer-events-none">
+                <div class="relative">
+                    <div class="pulse-ring"></div>
+                    <div id="callUserAv" class="w-40 h-40 rounded-full overflow-hidden border-4 border-white shadow-[0_0_50px_rgba(255,255,255,0.3)] z-10 relative bg-gray-800"></div>
+                </div>
+                <h2 id="callUserName" class="text-4xl font-bold mt-8 text-shadow tracking-tight">User</h2>
+                <p class="text-white/60 mt-2 font-mono">Audio Call</p>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="absolute bottom-12 flex gap-8 items-center bg-black/30 p-4 rounded-3xl backdrop-blur-xl border border-white/10">
+            <button onclick="toggleMute()" id="btnMute" class="w-14 h-14 bg-white/10 hover:bg-white/20 rounded-full backdrop-blur transition flex items-center justify-center text-xl"><i class="fa-solid fa-microphone"></i></button>
+            <button onclick="endCall()" class="w-16 h-16 bg-red-600 hover:bg-red-500 rounded-full shadow-lg shadow-red-600/40 transform hover:scale-110 transition flex items-center justify-center text-3xl"><i class="fa-solid fa-phone-slash"></i></button>
+            <button onclick="toggleVideo()" id="btnCam" class="w-14 h-14 bg-white/10 hover:bg-white/20 rounded-full backdrop-blur transition flex items-center justify-center text-xl"><i class="fa-solid fa-video"></i></button>
+        </div>
+    </div>
+
+    <!-- Incoming Call Modal -->
+    <div id="incomingCallModal" class="hidden fixed top-6 right-6 z-[300] glass-panel p-5 rounded-3xl flex items-center gap-5 animate-bounce shadow-2xl border-l-8 border-green-500 max-w-sm">
+        <div id="incCallAv" class="w-16 h-16 rounded-full bg-gray-300 shadow-md"></div>
+        <div>
+            <div class="font-bold text-xl dark:text-white leading-tight">Входящий...</div>
+            <div id="incCallName" class="text-base opacity-80 dark:text-gray-300">Неизвестный</div>
+        </div>
+        <div class="flex gap-3 ml-auto">
+            <button onclick="answerCall()" class="w-12 h-12 bg-green-500 rounded-full text-white hover:scale-110 transition shadow-lg flex items-center justify-center"><i class="fa-solid fa-phone"></i></button>
+            <button onclick="rejectCall()" class="w-12 h-12 bg-red-500 rounded-full text-white hover:scale-110 transition shadow-lg flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIG ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyAw0Tm9RXQrCUg8LyhijDHpkeYgdlc8fg8",
+            authDomain: "chatikvk.firebaseapp.com",
+            projectId: "chatikvk",
+            storageBucket: "chatikvk.firebasestorage.app",
+            messagingSenderId: "203436159257",
+            appId: "1:203436159257:web:generic"
+        };
+
+        try {
+            firebase.initializeApp(firebaseConfig);
+            window.auth = firebase.auth();
+            window.db = firebase.firestore();
+            window.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        } catch (e) { console.error(e); }
+
+        // --- STATE ---
+        const state = { 
+            user: null, userData: null, 
+            theme: localStorage.getItem('chatik_theme') || 'light',
+            geminiKey: localStorage.getItem('chatik_gemini_key') || '',
+            aiModel: 'flash',
+            view: 'init', listeners: [],
+            localStream: null, remoteStream: null, peerConnection: null, currentCallId: null
+        };
+
+        const servers = { iceServers: [{ urls: ['stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }] };
+
+        function unsubscribeAll() { state.listeners.forEach(u => u && u()); state.listeners = []; }
+
+        // --- AUTH & INIT ---
+        window.auth.onAuthStateChanged(async (user) => {
+            const loader = document.getElementById('loader-screen');
+            if (user) {
+                state.user = user;
+                try {
+                    const docSnap = await window.db.collection('users').doc(user.uid).get();
+                    state.userData = docSnap.exists ? docSnap.data() : { firstName: 'User', lastName: '', color: 'bg-primary' };
+                    window.db.collection('users').doc(user.uid).update({ isOnline: true }).catch(()=>{});
+                    initCallListener();
+                } catch(e) { state.userData = { firstName: 'User', lastName: '' }; }
+                if(loader) loader.style.display = 'none';
+                renderApp('feed');
+            } else {
+                state.user = null;
+                if(loader) loader.style.display = 'none';
+                renderApp('login');
+            }
+        });
+
+        // --- RENDER ENGINE ---
+        function renderApp(view, params = {}) {
+            unsubscribeAll();
+            state.view = view;
+            const app = document.getElementById('app');
+            
+            if (state.theme === 'dark') document.documentElement.classList.add('dark');
+            else document.documentElement.classList.remove('dark');
+
+            if (view === 'login' || view === 'register') app.innerHTML = renderAuthLayout(view);
+            else {
+                app.innerHTML = renderAppLayout(view, params);
+                setTimeout(() => {
+                    if (view === 'feed') setupFeed();
+                    if (view === 'profile') setupProfile(params.uid);
+                    if (view === 'messages') loadChats();
+                    if (view === 'chat') loadChat(params.chatId, params.uid);
+                    if (view === 'games') setupGames();
+                    if (view === 'music') setupMedia('music');
+                    if (view === 'video') setupMedia('videos');
+                    if (view === 'search') setupSearch();
+                }, 50);
+            }
+        }
+
+        function getAvatar(u, size="w-10 h-10", text="text-sm", extraClasses="") {
+            if (u?.photoURL) return `<img src="${u.photoURL}" class="${size} rounded-full object-cover shadow-md border border-white/20 ${extraClasses}">`;
+            const f = u?.firstName?.[0] || 'U';
+            return `<div class="${size} rounded-full avatar-gen ${text} shadow-md border border-white/20 ${extraClasses}">${f}</div>`;
+        }
+
+        // --- LAYOUTS ---
+        function renderAuthLayout(type) {
+            const isLogin = type === 'login';
+            return `
+            <div class="min-h-screen flex items-center justify-center p-6 bg-gradient-to-br from-indigo-500/20 to-purple-500/20">
+                <div class="glass-panel w-full max-w-md p-10 rounded-[2.5rem] fade-in text-center relative overflow-hidden shadow-2xl">
+                    <div class="w-24 h-24 bg-gradient-to-br from-primary to-accent rounded-3xl flex items-center justify-center text-white text-5xl mx-auto mb-8 shadow-xl shadow-primary/40">
+                        <i class="fa-solid fa-infinity"></i>
+                    </div>
+                    <h1 class="text-4xl font-extrabold mb-2 bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent">${isLogin ? 'Вход' : 'Регистрация'}</h1>
+                    <form onsubmit="${isLogin ? 'doLogin(event)' : 'doReg(event)'}" class="space-y-4 mt-8">
+                        ${!isLogin ? `<div class="flex gap-2"><input id="rFirst" placeholder="Имя" class="w-full p-4 rounded-xl bg-white/50 dark:bg-black/30 border-0 outline-none focus:ring-2 focus:ring-primary transition" required><input id="rLast" placeholder="Фамилия" class="w-full p-4 rounded-xl bg-white/50 dark:bg-black/30 border-0 outline-none focus:ring-2 focus:ring-primary transition" required></div>` : ''}
+                        <input id="email" type="email" placeholder="Email" class="w-full p-4 rounded-xl bg-white/50 dark:bg-black/30 border-0 outline-none focus:ring-2 focus:ring-primary transition dark:text-white" required>
+                        <input id="pass" type="password" placeholder="Пароль" class="w-full p-4 rounded-xl bg-white/50 dark:bg-black/30 border-0 outline-none focus:ring-2 focus:ring-primary transition dark:text-white" required>
+                        <button class="w-full py-4 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-lg shadow-xl hover:scale-[1.02] transition mt-4">${isLogin ? 'Войти' : 'Начать'}</button>
+                    </form>
+                    <button onclick="renderApp('${isLogin ? 'register' : 'login'}')" class="mt-8 text-sm font-bold opacity-60 hover:opacity-100 transition dark:text-white">${isLogin ? 'Нет аккаунта?' : 'Уже есть аккаунт?'}</button>
+                </div>
+            </div>`;
+        }
+
+        function renderAppLayout(view, params) {
+            const navBtn = (id, icon, label, p={}) => `
+                <button onclick="renderApp('${id}', ${JSON.stringify(p).replace(/"/g, "'")})" 
+                class="w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition group ${view === id ? 'bg-gradient-to-r from-primary to-accent text-white shadow-lg font-bold' : 'hover:bg-white/30 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'}">
+                    <i class="fa-solid ${icon} w-6 text-center text-xl group-hover:scale-110 transition"></i><span class="text-lg hidden xl:block">${label}</span>
+                </button>`;
+
+            return `
+            <div class="flex h-full w-full max-w-[1920px] mx-auto">
+                <aside class="hidden md:flex w-20 xl:w-80 flex-col p-6 border-r border-white/20 glass-panel z-20 shrink-0">
+                    <div class="flex items-center justify-center xl:justify-start gap-3 px-2 mb-12 mt-2 cursor-pointer" onclick="renderApp('feed')">
+                        <div class="w-10 h-10 bg-primary text-white rounded-xl flex items-center justify-center text-2xl shadow-lg"><i class="fa-solid fa-infinity"></i></div>
+                        <span class="font-extrabold text-2xl hidden xl:block text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent tracking-tighter">ChatikVK</span>
+                    </div>
+                    <nav class="space-y-3 flex-1">
+                        ${navBtn('feed', 'fa-bolt', 'Лента')}
+                        ${navBtn('messages', 'fa-comments', 'Чаты')}
+                        ${navBtn('profile', 'fa-user-astronaut', 'Профиль', {uid: state.user.uid})}
+                        ${navBtn('search', 'fa-magnifying-glass', 'Поиск')}
+                        ${navBtn('music', 'fa-music', 'Музыка')}
+                        ${navBtn('video', 'fa-film', 'Видео')}
+                        ${navBtn('games', 'fa-gamepad', 'Игры')}
+                        ${navBtn('settings', 'fa-gear', 'Настройки')}
+                    </nav>
+                    <button onclick="window.auth.signOut()" class="mt-auto w-full py-4 rounded-2xl text-red-500 font-bold hover:bg-red-500/10 transition flex items-center justify-center xl:justify-start gap-4 px-4"><i class="fa-solid fa-power-off text-xl"></i> <span class="hidden xl:inline">Выход</span></button>
+                </aside>
+                <main class="flex-1 overflow-y-auto relative scroll-smooth bg-transparent w-full">
+                    <div class="md:hidden sticky top-0 z-30 glass-header px-4 h-16 flex items-center justify-between shadow-sm">
+                        <span class="font-bold text-xl text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent">ChatikVK</span>
+                        <div onclick="renderApp('profile', {uid:'${state.user.uid}'})">${getAvatar(state.userData, "w-9 h-9")}</div>
+                    </div>
+                    <div class="max-w-6xl mx-auto py-8 pb-28 md:pb-8 md:px-8 w-full fade-in h-full">
+                        ${getViewHTML(view, params)}
+                    </div>
+                </main>
+            </div>
+            <nav class="md:hidden fixed bottom-4 left-4 right-4 h-16 glass-panel rounded-full flex justify-around items-center z-50 shadow-2xl backdrop-blur-xl border border-white/20">
+                <button onclick="renderApp('feed')" class="${view==='feed'?'text-primary scale-110':'text-gray-400'} text-xl transition"><i class="fa-solid fa-bolt"></i></button>
+                <button onclick="renderApp('messages')" class="${view==='messages'?'text-primary scale-110':'text-gray-400'} text-xl transition"><i class="fa-solid fa-comments"></i></button>
+                <button onclick="renderApp('search')" class="${view==='search'?'text-primary scale-110':'text-gray-400'} text-xl transition"><i class="fa-solid fa-search"></i></button>
+                <button onclick="renderApp('profile', {uid:state.user.uid})" class="${view==='profile'?'text-primary scale-110':'text-gray-400'} text-xl transition"><i class="fa-solid fa-user"></i></button>
+            </nav>`;
+        }
+
+        // --- VIEWS ---
+        function getViewHTML(view, params) {
+            if (view === 'feed') return `
+                <div class="glass-panel p-6 rounded-[2rem] mb-8 relative z-10">
+                    <div class="flex gap-4 mb-4">
+                        ${getAvatar(state.userData, "w-12 h-12")}
+                        <textarea id="postIn" placeholder="Что происходит?" class="w-full bg-transparent outline-none text-xl resize-none h-14 dark:text-white placeholder-gray-400"></textarea>
+                    </div>
+                    <div id="attachUI" class="hidden mb-4 p-3 bg-gray-100 dark:bg-black/20 rounded-xl text-sm dark:text-white flex justify-between items-center"><span></span><button onclick="clearAttach()" class="text-red-500">✕</button></div>
+                    <div class="flex justify-between items-center pt-4 border-t border-gray-200 dark:border-white/10">
+                        <div class="flex gap-4 text-gray-500">
+                            <button onclick="addAttach('image')" class="hover:text-primary transition p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10"><i class="fa-regular fa-image text-xl"></i></button>
+                            <button onclick="addAttach('video')" class="hover:text-primary transition p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10"><i class="fa-solid fa-film text-xl"></i></button>
+                        </div>
+                        <button onclick="sendPost()" class="bg-gradient-to-r from-primary to-accent text-white px-8 py-2.5 rounded-xl font-bold shadow-lg shadow-primary/30 hover:scale-105 transition">Опубликовать</button>
+                    </div>
+                </div>
+                <div id="feedList" class="space-y-6 pb-20"></div>`;
+
+            if (view === 'profile') return `
+                <div class="glass-panel rounded-[2.5rem] overflow-hidden mb-8 relative">
+                    <div class="h-72 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 animate-gradient">
+                        <img id="headerImg" class="w-full h-full object-cover opacity-80 hidden">
+                    </div>
+                    <div class="px-10 pb-10 relative">
+                        <div class="flex justify-between items-end -mt-20 mb-6">
+                            <div class="p-2 glass-panel rounded-full shadow-2xl">${getAvatar(state.userData, "w-40 h-40", "text-6xl")}</div>
+                            ${params.uid === 'gemini_bot' ? `<div class="bg-blue-500 text-white px-4 py-1.5 rounded-full font-bold shadow-lg flex items-center gap-2 mb-4"><i class="fa-solid fa-robot"></i> AI</div>` : ''}
+                            ${params.uid !== state.user.uid && params.uid !== 'gemini_bot' ? `
+                                <div class="flex gap-3 mb-2">
+                                    <button onclick="startCall('${params.uid}', 'audio')" class="bg-gray-200 dark:bg-white/10 w-12 h-12 rounded-full flex items-center justify-center hover:bg-green-500 hover:text-white transition shadow-lg text-xl"><i class="fa-solid fa-phone"></i></button>
+                                    <button onclick="startCall('${params.uid}', 'video')" class="bg-gray-200 dark:bg-white/10 w-12 h-12 rounded-full flex items-center justify-center hover:bg-blue-500 hover:text-white transition shadow-lg text-xl"><i class="fa-solid fa-video"></i></button>
+                                    <button onclick="startChat('${params.uid}')" class="bg-primary text-white px-8 py-3 rounded-full font-bold shadow-lg hover:scale-105 transition">Сообщение</button>
+                                </div>
+                            ` : (params.uid === state.user.uid ? `<button onclick="openModal('editProfile')" class="bg-white/10 px-6 py-2 rounded-full font-bold backdrop-blur border border-white/20 dark:text-white hover:bg-white/20 transition">Редактировать</button>` : `<button onclick="startChat('${params.uid}')" class="bg-primary text-white px-8 py-3 rounded-full font-bold shadow-lg">Написать</button>`)}
+                        </div>
+                        <h1 class="text-5xl font-extrabold dark:text-white mb-2 tracking-tight" id="pName">...</h1>
+                        <p class="text-gray-500 text-lg mb-6">ID: ${params.uid.slice(0,8)}</p>
+                    </div>
+                </div>
+                <div id="userPosts" class="space-y-6"></div>`;
+
+            if (view === 'messages') return `<div class="glass-panel p-8 rounded-[2rem] min-h-[600px]"><h2 class="text-3xl font-bold mb-8 dark:text-white px-2">Чаты</h2><div id="chatsList" class="space-y-3"></div></div>`;
+            if (view === 'search') return `<div class="glass-panel p-8 rounded-[2rem] min-h-[600px]"><h2 class="text-3xl font-bold mb-6 dark:text-white">Поиск</h2><input onkeyup="doSearch(this.value)" class="w-full p-4 rounded-xl bg-white/50 dark:bg-black/30 outline-none dark:text-white mb-6 text-lg border border-white/10 focus:border-primary transition" placeholder="Найти пользователя..."><div id="searchRes" class="space-y-3"></div></div>`;
+            
+            if (view === 'chat') {
+                const isGemini = params.uid === 'gemini_bot';
+                return `
+                <div class="glass-panel rounded-[2rem] h-[calc(100vh-140px)] flex flex-col overflow-hidden relative shadow-2xl border border-white/20">
+                    <div class="p-5 bg-white/50 dark:bg-black/40 border-b border-white/10 flex gap-4 items-center z-10 backdrop-blur-md justify-between">
+                        <div class="flex gap-4 items-center cursor-pointer" onclick="renderApp('profile', {uid: '${params.uid}'})">
+                            <button onclick="renderApp('messages'); event.stopPropagation()" class="md:hidden text-primary"><i class="fa-solid fa-arrow-left text-xl"></i></button>
+                            <div id="chatHeaderAv"></div>
+                            <h2 class="font-bold text-xl dark:text-white" id="chatTitle">...</h2>
+                        </div>
+                        ${isGemini ? `<span class="text-xs bg-blue-500 text-white px-2 py-1 rounded">AI</span>` : 
+                        `<div class="flex gap-3"><button onclick="startCall('${params.uid}', 'audio')" class="text-gray-400 hover:text-green-500 transition p-2"><i class="fa-solid fa-phone text-xl"></i></button><button onclick="startCall('${params.uid}', 'video')" class="text-gray-400 hover:text-blue-500 transition p-2"><i class="fa-solid fa-video text-xl"></i></button></div>`}
+                    </div>
+                    <div id="chatMsgs" class="flex-1 overflow-y-auto p-6 space-y-4 bg-white/10 dark:bg-black/20 scroll-smooth"></div>
+                    <div class="p-4 bg-white/80 dark:bg-black/60 flex gap-3 backdrop-blur-md border-t border-white/10">
+                        <input id="chatIn" class="flex-1 bg-transparent rounded-xl px-4 outline-none dark:text-white text-lg" placeholder="Напишите сообщение..." onkeydown="if(event.key==='Enter') sendMsg('${params.chatId}','${params.uid}')">
+                        <button onclick="sendMsg('${params.chatId}','${params.uid}')" class="w-12 h-12 bg-primary text-white rounded-xl flex items-center justify-center shadow-lg hover:scale-105 transition"><i class="fa-solid fa-paper-plane text-lg"></i></button>
+                    </div>
+                </div>`;
+            }
+
+            if(view==='games') return `<div class="glass-panel p-8 rounded-[2rem]"><h2 class="text-3xl font-bold dark:text-white mb-6">Игры</h2><button onclick="openModal('game')" class="bg-primary text-white px-6 py-3 rounded-xl font-bold shadow-lg mb-6 hover:scale-105 transition">+ Добавить игру</button><div id="gamesList" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div></div>`;
+            if(view==='music'||view==='video') return `<div class="glass-panel p-8 rounded-[2rem]"><h2 class="text-3xl font-bold dark:text-white mb-6">${view}</h2><button onclick="openModal('${view}')" class="bg-primary text-white px-6 py-3 rounded-xl font-bold shadow-lg mb-6 hover:scale-105 transition">+ Добавить</button><div id="mediaList" class="space-y-4"></div></div>`;
+            if(view==='settings') return `<div class="glass-panel p-8 rounded-[2rem]"><h2 class="text-3xl font-bold dark:text-white mb-6">Настройки</h2><button onclick="toggleTheme()" class="w-full p-4 bg-white/10 rounded-xl text-left dark:text-white font-bold mb-4 hover:bg-white/20 transition">Переключить тему</button><div class="p-4 bg-blue-500/10 rounded-xl border border-blue-500/30"><h3 class="font-bold text-blue-500 mb-2">Gemini API Key</h3><input id="apiKeyIn" type="password" value="${state.geminiKey}" class="w-full p-3 rounded-lg bg-black/20 text-white mb-3 outline-none" placeholder="Key..."><button onclick="saveKey()" class="px-6 py-2 bg-blue-500 text-white rounded-lg font-bold hover:bg-blue-600 transition">Сохранить</button></div></div>`;
+
+            return '';
+        }
+
+        // --- AUTH ---
+        async function doReg(e){e.preventDefault();try{const c=await window.auth.createUserWithEmailAndPassword(document.getElementById('email').value,document.getElementById('pass').value);await c.user.sendEmailVerification();await window.db.collection('users').doc(c.user.uid).set({firstName:document.getElementById('rFirst').value,lastName:document.getElementById('rLast').value,email:document.getElementById('email').value,color:'bg-primary',createdAt:firebase.firestore.FieldValue.serverTimestamp()});alert("Подтвердите почту!");}catch(e){alert(e.message);}}
+        async function doLogin(e){e.preventDefault();try{await window.auth.signInWithEmailAndPassword(document.getElementById('email').value,document.getElementById('pass').value);}catch(e){alert(e.message);}}
+
+        // --- WEBRTC ---
+        async function startCall(uid, type) {
+            state.currentCallId = await window.db.collection('calls').add({ callerId: state.user.uid, calleeId: uid, type: type, status: 'offering', createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+            showCallUI(type, 'outgoing');
+            const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun1.l.google.com:19302'] }] });
+            state.peerConnection = pc;
+            state.localStream = await navigator.mediaDevices.getUserMedia({ video: type==='video', audio: true });
+            state.localStream.getTracks().forEach(track => pc.addTrack(track, state.localStream));
+            document.getElementById('localVideo').srcObject = state.localStream;
+            if(type==='audio') document.getElementById('localVideo').classList.add('hidden');
+            const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+            const callDoc = window.db.collection('calls').doc(state.currentCallId.id);
+            await callDoc.update({ offer: { type: offer.type, sdp: offer.sdp } });
+            callDoc.onSnapshot(snap => { const data = snap.data(); if (data?.answer && !pc.currentRemoteDescription) { pc.setRemoteDescription(new RTCSessionDescription(data.answer)); document.getElementById('callStatusText').innerText = "ONLINE"; } });
+            pc.onicecandidate = event => { if (event.candidate) callDoc.collection('callerCandidates').add(event.candidate.toJSON()); };
+            pc.ontrack = event => { document.getElementById('remoteVideo').srcObject = event.streams[0]; };
+            
+            // Fetch User Info for UI
+            const u = await window.db.collection('users').doc(uid).get();
+            if(u.exists) {
+                document.getElementById('callUserName').innerText = u.data().firstName;
+                document.getElementById('callUserAv').innerHTML = getAvatar(u.data(), "w-full h-full", "text-6xl");
+            }
+        }
+
+        function initCallListener() {
+            window.db.collection('calls').where('calleeId', '==', state.user.uid).where('status', '==', 'offering').onSnapshot(snap => {
+                snap.docChanges().forEach(async change => {
+                    if (change.type === 'added') {
+                        const data = change.doc.data();
+                        const u = await window.db.collection('users').doc(data.callerId).get();
+                        document.getElementById('incCallName').innerText = u.data().firstName;
+                        document.getElementById('incCallAv').innerHTML = getAvatar(u.data(), "w-16 h-16");
+                        document.getElementById('incomingCallModal').classList.remove('hidden');
+                        state.pendingCallId = change.doc.id; state.pendingCallType = data.type;
+                    }
+                });
+            });
+        }
+
+        async function answerCall() {
+            document.getElementById('incomingCallModal').classList.add('hidden');
+            const callId = state.pendingCallId;
+            state.currentCallId = { id: callId };
+            showCallUI(state.pendingCallType, 'incoming');
+            const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun1.l.google.com:19302'] }] });
+            state.peerConnection = pc;
+            const callDoc = window.db.collection('calls').doc(callId);
+            const callData = (await callDoc.get()).data();
+            
+            // Update UI with Caller Info
+            const u = await window.db.collection('users').doc(callData.callerId).get();
+            document.getElementById('callUserName').innerText = u.data().firstName;
+            document.getElementById('callUserAv').innerHTML = getAvatar(u.data(), "w-full h-full", "text-6xl");
+
+            state.localStream = await navigator.mediaDevices.getUserMedia({ video: state.pendingCallType==='video', audio: true });
+            state.localStream.getTracks().forEach(track => pc.addTrack(track, state.localStream));
+            document.getElementById('localVideo').srcObject = state.localStream;
+            if(state.pendingCallType==='audio') document.getElementById('localVideo').classList.add('hidden');
+
+            await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
+            const answer = await pc.createAnswer(); await pc.setLocalDescription(answer);
+            await callDoc.update({ answer: { type: answer.type, sdp: answer.sdp }, status: 'connected' });
+            pc.onicecandidate = event => { if (event.candidate) callDoc.collection('calleeCandidates').add(event.candidate.toJSON()); };
+            callDoc.collection('callerCandidates').onSnapshot(snap => { snap.docChanges().forEach(change => { if (change.type === 'added') pc.addIceCandidate(new RTCIceCandidate(change.doc.data())); }); });
+            pc.ontrack = event => { document.getElementById('remoteVideo').srcObject = event.streams[0]; };
+        }
+
+        function showCallUI(type, dir) { document.getElementById('callOverlay').classList.remove('hidden'); if (type === 'audio') { document.getElementById('remoteVideo').classList.add('hidden'); document.getElementById('audioCallAvatar').classList.remove('hidden'); document.getElementById('audioCallAvatar').classList.add('flex'); } else { document.getElementById('remoteVideo').classList.remove('hidden'); document.getElementById('audioCallAvatar').classList.add('hidden'); document.getElementById('audioCallAvatar').classList.remove('flex'); } }
+        function endCall() { if(state.peerConnection) state.peerConnection.close(); if(state.localStream) state.localStream.getTracks().forEach(t => t.stop()); document.getElementById('callOverlay').classList.add('hidden'); window.db.collection('calls').doc(state.currentCallId.id).update({ status: 'ended' }); }
+        function toggleMute() { state.localStream.getAudioTracks()[0].enabled = !state.localStream.getAudioTracks()[0].enabled; document.getElementById('btnMute').classList.toggle('bg-red-500'); }
+        function toggleVideo() { state.localStream.getVideoTracks()[0].enabled = !state.localStream.getVideoTracks()[0].enabled; document.getElementById('btnCam').classList.toggle('bg-red-500'); }
+        function rejectCall() { document.getElementById('incomingCallModal').classList.add('hidden'); window.db.collection('calls').doc(state.pendingCallId).update({ status: 'rejected' }); }
+
+        // --- CORE FUNCTIONS ---
+        function toggleTheme() { state.theme = state.theme === 'light' ? 'dark' : 'light'; localStorage.setItem('chatik_theme', state.theme); renderApp(state.view); }
+        function saveKey() { state.geminiKey=document.getElementById('apiKeyIn').value; localStorage.setItem('chatik_gemini_key',state.geminiKey); alert('Сохранено'); }
+        let tAttach = null;
+        function addAttach(type) { const url = prompt("URL:"); if(!url) return; tAttach = { type, url }; document.getElementById('attachUI').innerHTML=`<span class="font-bold text-primary">📎 ${type} добавлен</span><button onclick="tAttach=null;this.parentElement.classList.add('hidden')" class="ml-auto text-red-500">✕</button>`; document.getElementById('attachUI').classList.remove('hidden'); }
+        
+        async function sendPost(){const t=document.getElementById('postIn').value; if(!t&&!tAttach)return; await window.db.collection('posts').add({userId:state.user.uid,text:t,attachment:tAttach,createdAt:firebase.firestore.FieldValue.serverTimestamp(),likes:[]}); document.getElementById('postIn').value=''; tAttach=null; document.getElementById('attachUI').classList.add('hidden'); setupFeed();}
+        function setupFeed(){window.db.collection('posts').orderBy('createdAt','desc').limit(20).onSnapshot(s=>{const l=document.getElementById('feedList'); if(l) l.innerHTML=s.docs.map(d=>renderPost(d.id,d.data())).join(''); hydrateUsers();});}
+        function renderPost(id, p){
+            if(!p.userId)return''; const isMine=p.userId===state.user.uid; const liked=p.likes?.includes(state.user.uid);
+            let media=''; if(p.attachment){if(p.attachment.type==='image')media=`<img src="${p.attachment.url}" class="rounded-2xl mt-4 w-full max-h-[500px] object-cover shadow-lg">`; else media=`<video src="${p.attachment.url}" controls class="w-full rounded-2xl mt-4 bg-black shadow-lg"></video>`;}
+            return `<div class="glass-panel p-6 rounded-[2rem] fade-in mb-6"><div class="flex gap-4"><div class="cursor-pointer shrink-0" id="av-${id}" onclick="renderApp('profile',{uid:'${p.userId}'})"><div class="w-12 h-12 rounded-full bg-gray-200"></div></div><div class="flex-1"><div class="flex justify-between"><div class="font-bold dark:text-white cursor-pointer text-lg" id="n-${id}" onclick="renderApp('profile',{uid:'${p.userId}'})">...</div>${isMine?`<button onclick="if(confirm('Удалить?'))window.db.collection('posts').doc('${id}').delete()" class="text-gray-400 hover:text-red-500"><i class="fa-solid fa-trash"></i></button>`:''}</div><div class="dark:text-gray-200 mt-2 whitespace-pre-wrap text-lg leading-relaxed">${p.text||''}</div>${media}<div class="mt-4 flex gap-6"><button onclick="toggleLike('${id}')" class="flex items-center gap-2 text-gray-500 hover:text-red-500 transition ${liked?'text-red-500':''}"><i class="${liked?'fa-solid':'fa-regular'} fa-heart text-2xl"></i> <span class="font-bold">${p.likes?.length||0}</span></button></div></div></div></div>`;
+        }
+        async function toggleLike(id){const r=window.db.collection('posts').doc(id); const d=(await r.get()).data(); let l=d.likes||[]; if(l.includes(state.user.uid))l=l.filter(x=>x!==state.user.uid); else l.push(state.user.uid); r.update({likes:l});}
+        function hydrateUsers(){document.querySelectorAll('[id^="n-"]').forEach(async el=>{const id=el.id.replace('n-',''); const uid=el.getAttribute('onclick').match(/uid:'(.*?)'/)[1]; const s=await window.db.collection('users').doc(uid).get(); if(s.exists){el.innerText=s.data().firstName+" "+s.data().lastName; document.getElementById(`av-${id}`).innerHTML=getAvatar(s.data());}});}
+        
+        function setupProfile(uid){window.db.collection('users').doc(uid).get().then(s=>{if(s.exists)document.getElementById('pName').innerText=s.data().firstName+" "+s.data().lastName; if(s.data().headerURL) document.getElementById('headerImg').src=s.data().headerURL; if(s.data().headerURL) document.getElementById('headerImg').classList.remove('hidden');}); window.db.collection('posts').where('userId','==',uid).onSnapshot(s=>{const l=document.getElementById('userPosts'); if(l) l.innerHTML=s.docs.map(d=>renderPost(d.id, d.data())).join(''); hydrateUsers();});}
+        function loadChats(){
+            window.db.collection('chats').where('participants','array-contains',state.user.uid).onSnapshot(s=>{
+                const l=document.getElementById('chatsList'); if(!l)return;
+                const chats = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a,b)=>(b.lastMessageTime?.seconds||0)-(a.lastMessageTime?.seconds||0));
+                l.innerHTML=chats.map(c=>{
+                    const oid=c.participants.find(x=>x!==state.user.uid);
+                    return `<div onclick="renderApp('chat',{chatId:'${c.id}',uid:'${oid}'})" class="glass-panel p-4 rounded-2xl cursor-pointer hover:bg-white/20 dark:hover:bg-white/5 transition flex items-center gap-4"><div class="w-16 h-16 rounded-full bg-gray-200 shrink-0" id="ca-${c.id}"></div><div class="flex-1 min-w-0"><div class="font-bold text-lg dark:text-white" id="cn-${c.id}">Loading...</div><div class="text-gray-500 truncate">${c.lastMessage||'Начните общение'}</div></div><div class="text-xs text-gray-400">${c.lastMessageTime?new Date(c.lastMessageTime.seconds*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''}</div></div>`;
+                }).join('');
+                chats.forEach(async c=>{
+                    const oid=c.participants.find(x=>x!==state.user.uid);
+                    if(oid==='gemini_bot'){
+                        document.getElementById(`cn-${c.id}`).innerText="Gemini AI"; document.getElementById(`ca-${c.id}`).innerHTML=`<div class="w-16 h-16 rounded-full bg-blue-500 flex items-center justify-center text-white text-3xl"><i class="fa-solid fa-robot"></i></div>`;
+                    } else {
+                        const u=await window.db.collection('users').doc(oid).get();
+                        if(u.exists){document.getElementById(`cn-${c.id}`).innerText=u.data().firstName+" "+u.data().lastName; document.getElementById(`ca-${c.id}`).innerHTML=getAvatar(u.data(),"w-16 h-16");}
+                    }
+                });
+            });
+        }
+        async function startChat(uid){const cid=[state.user.uid,uid].sort().join('_'); const r=window.db.collection('chats').doc(cid); if(!(await r.get()).exists) await r.set({participants:[state.user.uid,uid],lastMessageTime:firebase.firestore.FieldValue.serverTimestamp()}); renderApp('chat',{chatId:cid,uid});}
+        async function loadChat(cid,oid){
+            if(oid==='gemini_bot'){document.getElementById('chatTitle').innerText="Gemini AI"; document.getElementById('chatHeaderAv').innerHTML=`<div class="w-10 h-10 rounded-full bg-blue-500 flex items-center justify-center text-white"><i class="fa-solid fa-robot"></i></div>`;}
+            else {window.db.collection('users').doc(oid).get().then(s=>{document.getElementById('chatTitle').innerText=s.data().firstName+" "+s.data().lastName; document.getElementById('chatHeaderAv').innerHTML=getAvatar(s.data(),"w-10 h-10");});}
+            window.db.collection('chats').doc(cid).collection('messages').orderBy('timestamp','asc').limit(50).onSnapshot(s=>{
+                const a=document.getElementById('chatMsgs');if(!a)return;
+                a.innerHTML=s.docs.map(d=>`<div class="flex w-full ${d.data().senderId===state.user.uid?'justify-end':'justify-start'}"><div class="px-5 py-3 rounded-2xl max-w-[80%] text-[15px] shadow-sm ${d.data().senderId===state.user.uid?'bg-primary text-white rounded-br-none':'bg-white dark:bg-gray-800 dark:text-white rounded-bl-none'}">${marked.parse(d.data().text)}</div></div>`).join(''); a.scrollTop=a.scrollHeight;
+            });
+        }
+        async function sendMsg(cid,oid){const t=document.getElementById('chatIn').value;if(!t.trim())return; document.getElementById('chatIn').value=''; await window.db.collection('chats').doc(cid).collection('messages').add({text:t,senderId:state.user.uid,timestamp:firebase.firestore.FieldValue.serverTimestamp()}); await window.db.collection('chats').doc(cid).update({lastMessage:t,lastMessageTime:firebase.firestore.FieldValue.serverTimestamp(),participants:[state.user.uid,oid]}); if(oid==='gemini_bot'){/* AI Logic */}}
+        
+        function setupSearch() { /* Empty */ }
+        function doSearch(val){
+            const l=document.getElementById('searchRes'); if(!val) {l.innerHTML=''; return;}
+            if(val.toLowerCase()==='gemini'){l.innerHTML=`<div onclick="renderApp('profile',{uid:'gemini_bot'})" class="glass-panel p-4 rounded-xl cursor-pointer hover:bg-white/20 flex gap-3 items-center"><div class="w-12 h-12 rounded-full bg-blue-500 text-white flex items-center justify-center text-xl"><i class="fa-solid fa-robot"></i></div><div class="font-bold dark:text-white">Gemini AI</div></div>`; return;}
+            window.db.collection('users').get().then(s=>{const r=s.docs.filter(d=>(d.data().firstName+" "+d.data().lastName).toLowerCase().includes(val.toLowerCase())); l.innerHTML=r.map(d=>`<div onclick="renderApp('profile',{uid:'${d.id}'})" class="glass-panel p-4 rounded-xl cursor-pointer hover:bg-white/20 flex gap-3 items-center">${getAvatar(d.data(),"w-12 h-12")}<div class="font-bold dark:text-white">${d.data().firstName} ${d.data().lastName}</div></div>`).join('');});
+        }
+        function openModal(t){const l=document.getElementById('modal-layer'); l.classList.remove('hidden'); if(t==='game')l.innerHTML=`<div class="glass-panel w-full max-w-lg p-8 rounded-[2rem]"><h2 class="text-2xl font-bold dark:text-white mb-4">Игра</h2><input id="gt" class="w-full p-3 rounded-xl mb-3 bg-white/20 dark:text-white placeholder-gray-500" placeholder="Название"><textarea id="gc" class="w-full h-32 p-3 rounded-xl bg-white/20 font-mono text-xs mb-4 dark:text-white placeholder-gray-500" placeholder="HTML Code"></textarea><button onclick="addGame()" class="w-full bg-primary text-white py-3 rounded-xl font-bold">Сохранить</button><button onclick="document.getElementById('modal-layer').classList.add('hidden')" class="mt-2 text-gray-500 w-full">Отмена</button></div>`; else if(t==='music'||t==='video')l.innerHTML=`<div class="glass-panel w-full max-w-lg p-8 rounded-[2rem]"><h2 class="text-2xl font-bold dark:text-white mb-4">Медиа</h2><input id="mt" class="w-full p-3 rounded-xl mb-3 bg-white/20 dark:text-white" placeholder="Название"><input id="mu" class="w-full p-3 rounded-xl mb-3 bg-white/20 dark:text-white" placeholder="URL"><button onclick="saveMedia('${t==='music'?'music':'videos'}')" class="w-full bg-primary text-white py-3 rounded-xl font-bold">Сохранить</button></div>`; else if(t==='editProfile')l.innerHTML=`<div class="glass-panel w-full max-w-lg p-8 rounded-[2rem]"><h2 class="text-2xl font-bold dark:text-white mb-4">Профиль</h2><input id="epF" value="${state.userData.firstName}" class="w-full p-3 rounded-xl mb-3 bg-white/20 dark:text-white"><input id="epL" value="${state.userData.lastName}" class="w-full p-3 rounded-xl mb-3 bg-white/20 dark:text-white"><input id="epH" value="${state.userData.headerURL||''}" placeholder="Cover URL" class="w-full p-3 rounded-xl mb-3 bg-white/20 dark:text-white"><input id="epA" value="${state.userData.photoURL||''}" placeholder="Avatar URL" class="w-full p-3 rounded-xl mb-4 bg-white/20 dark:text-white"><button onclick="saveProfile()" class="w-full bg-primary text-white py-3 rounded-xl font-bold">Сохранить</button></div>`;}
+        async function addGame(){await window.db.collection('games').add({title:document.getElementById('gt').value,code:document.getElementById('gc').value,userId:state.user.uid}); document.getElementById('modal-layer').classList.add('hidden');}
+        function setupGames(){window.db.collection('games').onSnapshot(s=>{document.getElementById('gamesList').innerHTML=s.docs.map(d=>`<div class="glass-panel p-6 rounded-[2rem]"><h3 class="font-bold text-xl dark:text-white">${d.data().title}</h3><button onclick="playGame('${d.id}')" class="mt-4 w-full bg-black text-white py-2 rounded-xl font-bold">Играть</button></div>`).join('');});}
+        async function playGame(id){const d=await window.db.collection('games').doc(id).get(); document.getElementById('modal-layer').classList.remove('hidden'); document.getElementById('modal-layer').innerHTML=`<div class="bg-white w-[90vw] h-[80vh] rounded-3xl overflow-hidden relative flex flex-col"><div class="bg-black text-white p-3 flex justify-between px-6 items-center"><b>${d.data().title}</b><button onclick="document.getElementById('modal-layer').classList.add('hidden')">✕</button></div><iframe class="flex-1 border-0" srcdoc="${d.data().code.replace(/"/g,"'")}"></iframe></div>`;}
+        async function saveMedia(c){await window.db.collection(c).add({title:document.getElementById('mt').value,url:document.getElementById('mu').value,userId:state.user.uid}); document.getElementById('modal-layer').classList.add('hidden');}
+        function setupMedia(c){window.db.collection(c).onSnapshot(s=>{document.getElementById('mediaList').innerHTML=s.docs.map(d=>`<div class="glass-panel p-6 rounded-[2rem] mb-4"><h4 class="font-bold text-xl dark:text-white mb-2">${d.data().title}</h4>${c==='music'?`<audio src="${d.data().url}" controls class="w-full"></audio>`:`<video src="${d.data().url}" controls class="w-full rounded-xl bg-black"></video>`}</div>`).join('');});}
+        async function saveProfile(){await window.db.collection('users').doc(state.user.uid).update({firstName:document.getElementById('epF').value,lastName:document.getElementById('epL').value,headerURL:document.getElementById('epH').value,photoURL:document.getElementById('epA').value}); document.getElementById('modal-layer').classList.add('hidden'); renderApp('profile',{uid:state.user.uid});}
+    </script>
+</body>
+</html>
